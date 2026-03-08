@@ -1,21 +1,205 @@
+const firebaseConfig = {
+  apiKey: "AIzaSyBRKCZ5DAMaK9EWNlVaYl7nD2K0P1U_K3U",
+  authDomain: "expense-tracker-79e83.firebaseapp.com",
+  projectId: "expense-tracker-79e83",
+  storageBucket: "expense-tracker-79e83.firebasestorage.app",
+  messagingSenderId: "794039465921",
+  appId: "1:794039465921:web:07441ed03fe9e1b6c1a140",
+  measurementId: "G-R8W1Y4G7EN"
+};
+
+
+
+let expensesList ;
+let personsList ;
+let expenses = [];
+let persons = {};
+let editingId = null;
+let form;
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+
 document.addEventListener("DOMContentLoaded", () => {
-  const form = document.getElementById("expense-form");
-  const expensesList = document.getElementById("expenses-list");
-  const personsList = document.getElementById("persons-list");
 
-  let expenses = JSON.parse(localStorage.getItem("expenses")) || [];
-  let persons = JSON.parse(localStorage.getItem("persons")) || {}; // store persons permanently
+  form = document.getElementById("expense-form");
+  personsList = document.getElementById("persons-list");
+  expensesList = document.getElementById("expenses-list");
 
-  function saveExpenses() {
-    localStorage.setItem("expenses", JSON.stringify(expenses));
-    localStorage.setItem("persons", JSON.stringify(persons));
-  }
+  form.addEventListener("submit", e => {
 
-  function renderPersons() {
-    personsList.innerHTML = "";
+    e.preventDefault();
+
+    if(!auth.currentUser){
+      alert("Please login first");
+      return;
+    }
+
+    const person = document.getElementById("person").value.trim();
+    const amount = parseFloat(document.getElementById("amount").value);
+    const type = document.getElementById("type").value;
+    const note = document.getElementById("note").value.trim();
+
+    if (!person || isNaN(amount)) return;
+
+    saveExpense(person, amount, type, note);
+
+
+
+    form.reset();
+
+  });
+
+
+});
+
+
+
+  
+
+
+
+  
+
+   
+
+
+
+function signup(){
+  const email = document.getElementById("email").value;
+  const password = document.getElementById("password").value;
+
+  auth.createUserWithEmailAndPassword(email,password)
+  .then(()=>{
+    alert("Account created");
+  })
+  .catch(err=>alert(err.message));
+}
+
+function login(){
+  const email = document.getElementById("email").value;
+  const password = document.getElementById("password").value;
+
+  auth.signInWithEmailAndPassword(email,password)
+  .then(()=>{
+    alert("Logged in");
+  })
+  .catch(err=>alert(err.message));
+}
+
+function logout(){
+  auth.signOut();
+  alert("Logged out");
+}
+
+function saveExpense(person,amount,type,note){
+
+const user = auth.currentUser;
+
+if(editingId){
+
+db.collection("users")
+.doc(user.uid)
+.collection("expenses")
+.doc(editingId)
+.update({
+person,
+amount,type,
+note,date:new Date()
+})
+.then(()=>{
+editingId = null;
+form.querySelector("button").textContent = "Add Expense";
+})
+.catch(err=> {
+  console.error(err);
+  alert("Failed to update expense");
+});
+}
+
+else{
+
+db.collection("users")
+.doc(user.uid)
+.collection("expenses")
+.add({
+person,
+amount,type,
+note,
+date:new Date()
+})
+.catch(err=> {
+  console.error(err);
+  alert("Failed to save expense");
+});
+}}
+let unsubscribeExpenses = null;
+
+function loadExpenses(){
+
+const user = auth.currentUser;
+
+if(!user) return;
+
+if(unsubscribeExpenses) {unsubscribeExpenses();} // detach previous listener if any
+
+unsubscribeExpenses = db.collection("users")
+.doc(user.uid)
+.collection("expenses")
+.orderBy("date","desc")
+.onSnapshot(snapshot=>{
+persons = {}; // reset persons
+expenses = [];
+snapshot.forEach(doc=>{
+const data = doc.data();
+data.id = doc.id; // keep track of doc id for deletion
+expenses.push(data);
+persons[data.person] = true; // keep track of unique <i class="fas fa-person-sign    "></i>
+
+});
+
+renderExpenses();
+});
+
+
+}
+
+
+auth.onAuthStateChanged(user => {
+
+if(user){
+  loadExpenses();
+}else{
+
+if(unsubscribeExpenses) {unsubscribeExpenses();
+  unsubscribeExpenses = null;
+} // detach listener
+
+  expenses=[];
+  persons={};
+  renderExpenses();
+}
+
+});
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js")
+    .then(() => console.log("Service Worker registered"))
+    .catch(err => console.log("SW registration failed:", err));
+}
+
+
+function renderPersons() {
+
+  if (!personsList) return;
+  personsList.innerHTML = "";
+
 
     if (Object.keys(persons).length === 0) {
-      personsList.textContent = "No persons yet";
+      personsList.innerHTML = "No persons yet";
       return;
     }
 
@@ -42,7 +226,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  function renderExpenses() {
+
+    function renderExpenses() {
+
+
+      if (!expensesList) return;
     expensesList.innerHTML = "";
 
     if (expenses.length === 0) {
@@ -87,23 +275,32 @@ document.addEventListener("DOMContentLoaded", () => {
           </div>
         `;
 
-        // delete
-        item.querySelector(".delete").addEventListener("click", () => {
-          expenses.splice(exp.index, 1);
-          saveExpenses();
-          renderExpenses();
-        });
-
         // edit
         item.querySelector(".edit").addEventListener("click", () => {
+
+        editingId = exp.id;
+        form.querySelector("button").textContent = "Update Expense";
+
           document.getElementById("person").value = exp.person;
           document.getElementById("amount").value = exp.amount;
           document.getElementById("type").value = exp.type;
           document.getElementById("note").value = exp.note;
-          expenses.splice(exp.index, 1); // remove old
-          saveExpenses();
-          renderExpenses();
+        
         });
+
+
+        item.querySelector(".delete").addEventListener("click", () => {
+if(!confirm("Delete this expense?"))
+return;
+const user = auth.currentUser;
+
+db.collection("users")
+.doc(user.uid)
+.collection("expenses")
+.doc(exp.id)
+.delete();
+
+});
 
         block.appendChild(item);
       });
@@ -113,32 +310,3 @@ document.addEventListener("DOMContentLoaded", () => {
 
     renderPersons();
   }
-
-  form.addEventListener("submit", e => {
-    e.preventDefault();
-
-    const person = document.getElementById("person").value.trim();
-    const amount = parseFloat(document.getElementById("amount").value);
-    const type = document.getElementById("type").value;
-    const note = document.getElementById("note").value.trim();
-
-    if (!person || isNaN(amount)) return;
-
-    // keep person permanently
-    if (!persons[person]) persons[person] = true;
-
-    expenses.push({ person, amount, type, note });
-    saveExpenses();
-    renderExpenses();
-    form.reset();
-  });
-
-  renderExpenses();
-});
-
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("service-worker.js")
-    .then(() => console.log("Service Worker registered"))
-    .catch(err => console.log("SW registration failed:", err));
-}
-
